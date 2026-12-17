@@ -280,6 +280,39 @@ header {
     overflow-wrap:anywhere;
 }
 
+#deployment {margin:-12px 0 20px;border-bottom:1px solid var(--line);padding-bottom:8px}
+#deployToggle {width:100%;display:flex;align-items:center;gap:10px;min-height:45px;font-size:13px;text-align:left}
+#deployToggle .deploy-heading {display:flex;align-items:center;gap:9px;font-weight:500;flex:1}
+#deployToggle>svg {width:16px;height:16px;color:var(--sub);transition:transform .18s ease}
+#deployToggle[aria-expanded=true]>svg {transform:rotate(180deg)}
+#deployBrief {font-size:12px;color:var(--sub);max-width:60%;overflow-wrap:anywhere}
+#deployDot {display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--sub);flex:0 0 7px}
+#deployment[data-status=success] #deployDot {background:var(--green)}
+#deployment[data-status=success] #deployBrief,#deployment[data-status=success] #deployState {color:var(--green)}
+#deployment[data-status=failure] #deployDot {background:var(--red)}
+#deployment[data-status=failure] #deployBrief,#deployment[data-status=failure] #deployState {color:var(--red)}
+#deployment[data-status=running] #deployDot,#deployment[data-status=waiting] #deployDot {background:var(--ink);animation:ruru-deploy-pulse 1.4s ease-in-out infinite}
+@keyframes ruru-deploy-pulse {0%,100%{opacity:.28}50%{opacity:1}}
+#deployBody {background:var(--paper);border:1px solid var(--line);padding:15px;margin:4px 0 10px}
+#deployRepo {font-size:11px;letter-spacing:.15px;margin-bottom:12px}
+#deployState {font-weight:600;font-size:16px;line-height:1.55;overflow-wrap:anywhere}
+#deployMessage {margin:8px 0 13px;line-height:1.75}
+#deployTime {font-variant-numeric:tabular-nums;padding-top:10px;font-size:11px}
+.deploy-versions {display:grid;grid-template-columns:1fr 1fr;gap:10px;border-block:1px solid var(--line);padding:12px 0}
+.deploy-versions>div {display:flex;flex-direction:column;gap:4px;min-width:0}
+.deploy-versions span {font-size:11px;color:var(--sub)}
+.deploy-versions strong {font:500 13px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+#deployFresh {text-decoration:none;margin:8px 0 5px}
+#deployBody .row button {font-size:13px;min-height:42px}
+.deploy-links {display:grid;grid-template-columns:1fr 1fr;gap:0 10px;margin:4px 0}
+.deploy-links a {display:flex;align-items:center;min-height:42px;font-size:12px;text-decoration:none;color:var(--sub);overflow-wrap:anywhere}
+.deploy-links a:nth-child(even){justify-content:flex-end}
+#deployDetails {border-top:1px solid var(--line);border-bottom:0}
+#deployDetails summary {font-size:12px;color:var(--sub)}
+#deployDiagnostics {font-size:11px;background:var(--soft);max-height:32dvh}
+#deployBody .deploy-explain {font-size:11px;margin:10px 0 0}
+#deployProgress {height:2px;margin:12px 0}
+
 .quick {
     display:grid;
     grid-template-columns:repeat(4,1fr);
@@ -992,6 +1025,42 @@ footer {
     <button class="link" id="refresh">同步</button>
     <button class="link" data-page="projects">切换</button>
 </div>
+
+<section id="deployment" hidden aria-label="网页部署状态">
+    <button type="button" id="deployToggle" aria-expanded="false" aria-controls="deployBody">
+        <span class="deploy-heading"><span id="deployDot"></span>网页部署</span>
+        <span id="deployBrief">点击检查</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <div id="deployBody" hidden>
+        <div id="deployRepo" class="muted"></div>
+        <div id="deployState" role="status" aria-live="polite"></div>
+        <div id="deployProgress" class="progress" hidden><span></span></div>
+        <div id="deployMessage" class="note"></div>
+        <div class="deploy-versions">
+            <div><span>目标提交</span><strong id="deployTarget">—</strong></div>
+            <div><span>部署记录</span><strong id="deployVersion">—</strong></div>
+        </div>
+        <div id="deployTime" class="muted"></div>
+        <div class="row">
+            <button type="button" class="secondary" id="deployCheck">立即检查</button>
+            <button type="button" class="secondary" id="deployWatch">自动监控</button>
+        </div>
+        <a id="deployFresh" class="primary" target="_blank" rel="noopener noreferrer" hidden>打开最新网页 ↗</a>
+        <div class="deploy-links">
+            <a id="deployNormal" target="_blank" rel="noopener noreferrer" hidden>普通打开 ↗</a>
+            <a id="deployActions" target="_blank" rel="noopener noreferrer">GitHub Actions ↗</a>
+            <a id="deployRecord" target="_blank" rel="noopener noreferrer">部署记录 ↗</a>
+            <a id="deployAssets" target="_blank" rel="noopener noreferrer" hidden>同步原版素材 ↗</a>
+        </div>
+        <details id="deployDetails" hidden>
+            <summary>查看检查记录</summary>
+            <pre id="deployDiagnostics"></pre>
+            <button type="button" class="secondary" id="copyDeployDiagnostics">复制检测报告</button>
+        </details>
+        <div class="note deploy-explain">部署成功代表 GitHub 已报告目标版本部署完成，不代表所有浏览器缓存都已刷新。最新网页入口会增加临时版本参数。</div>
+    </div>
+</section>
 
 <div id="progress" class="progress" hidden>
     <span></span>
@@ -4099,6 +4168,12 @@ async function commitChanges() {
 
     log(resultTitle + '\n' + resultText);
 
+    if (direct) {
+        window.dispatchEvent(new CustomEvent('ruru-deployment-target',{
+            detail:{repo:prepared.repo,branch:prepared.branch,sha:commit.sha}
+        }));
+    }
+
     $('result').scrollIntoView({
         behavior:'smooth'
     });
@@ -4380,6 +4455,10 @@ async function revertLatest(entry) {
     } catch {
         log('恢复已提交，请手动同步项目。');
     }
+
+    window.dispatchEvent(new CustomEvent('ruru-deployment-target',{
+        detail:{repo:state.repo,branch:state.branch,sha:commit.sha}
+    }));
 }
 
 /* 模型配置 */
@@ -6323,6 +6402,7 @@ initialize();
 
 </script>
 <script src="./tools/file-picker.js"></script>
+<script src="./tools/deployment.js"></script>
 <script src="./tools/workspace.js"></script>
 <script src="./tools/extract.js"></script>
 </body>
