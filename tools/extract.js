@@ -18,10 +18,14 @@ function simpleRules(){
  const files=[...state.selected];
  if(!files.length)throw new Error('请先勾选需要提取的文件');
  const raw=$('extractInput').value.trim();
+ if($('extractMode').value==='index'){
+  const keywords=raw.split(/[\n,，]+/).map(v=>v.trim()).filter(Boolean);
+  return files.map(file=>({file,type:'index',keywords}));
+ }
  if(!raw)throw new Error('请填写提取内容');
  if($('extractMode').value==='keyword'){
   const keys=raw.split(/[\n,，]+/).map(v=>v.trim()).filter(Boolean);
-  return files.map(file=>({file,type:'keyword',keywords:keys,before:Math.floor(number('extractBefore',0,500,5)),after:Math.floor(number('extractAfter',0,500,10))}));
+  return files.map(file=>({file,type:'keyword',keywords:keys,before:Math.floor(number('extractBefore',0,500,5)),after:Math.floor(number('extractAfter',0,500,10)),maxHits:Math.floor(number('extractMaxHits',1,MAX_HITS,300)),caseSensitive:$('extractCase').checked}));
  }
  const ranges=raw.split(/[,，\n]+/).map(v=>v.trim()).filter(Boolean).map(v=>{
   const m=v.match(/^(\d+)\s*(?:[-~～–—]\s*(\d+))?$/);
@@ -34,7 +38,8 @@ function parseRules(){
  if($('extractMode').value!=='rules')return simpleRules();
  const raw=$('extractInput').value.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
  let plan;
- try{plan=JSON.parse(raw);}catch{throw new Error('提取规则不是完整的 JSON');}
+ if(!raw)throw new Error('请粘贴完整的提取规则，或切换到关键词搜索、指定行号');
+ try{plan=JSON.parse(raw);}catch{throw new Error('提取规则 JSON 格式不正确。普通关键词请切换至「关键词搜索」，行号请切换至「指定行号」。');}
  if(plan?.changes)throw new Error('这是更新方案，请不要放在源码提取页面');
  if(plan?.project&&plan.project!==state.repo&&plan.project!==state.repo.split('/')[1])throw new Error('提取规则与当前项目不匹配');
  if(plan?.base&&plan.base!==state.sha)throw new Error('版本已变化，请重新确认提取规则');
@@ -184,12 +189,37 @@ async function extract(rules){
 function mode(){
  const selected=$('extractMode').value;
  $('extractContext').hidden=selected!=='keyword';
- $('extractInput').placeholder=selected==='keyword'?'每行一个关键词，例如：备忘录':selected==='lines'?'例如：100-200，350-380':'粘贴完整的源码提取规则 JSON';
+ $('extractKeywordOptions').hidden=selected!=='keyword';
+ $('extractRuleHelp').hidden=selected!=='rules';
+ const help={
+  keyword:'先勾选目标文件。多个关键词可用换行或逗号分隔，重叠的源码片段会自动合并。',
+  lines:'先勾选目标文件。支持多个行号范围，用逗号分隔，包含起止行。',
+  index:'先勾选目标文件。只输出函数、类、样式和结构位置，不导出完整源码。留空生成全部索引。',
+  rules:'粘贴专用提取 JSON，不是自动更新 JSON。规则中已指定文件时无需另外勾选。'
+ };
+ const hints={keyword:'例如：douban\ngetDoubanPalette',lines:'例如：100-200,350-380,500',index:'例如：Douban\n留空查看全部结构',rules:'粘贴完整的源码提取规则 JSON'};
+ $('extractHelp').textContent=help[selected];
+ $('extractInput').placeholder=hints[selected];
+ if(selected==='rules')showRuleExample();
 }
+function ruleExample(){
+ const selected=[...state.selected].slice(0,20);
+ const files=selected.length?selected:['index.html'];
+ return JSON.stringify({title:'提取相关源码',...(state.repo?{project:state.repo}:{}),rules:files.map(file=>({file,type:'keyword',keywords:['关键词'],before:5,after:10,maxHits:300}))},null,2);
+}
+function showRuleExample(){
+ $('extractExample').textContent=ruleExample();
+}
+$('extractRuleHelp').addEventListener('toggle',()=>{if($('extractRuleHelp').open)showRuleExample();});
+$('copyRuleExample').onclick=()=>{if(state.locked||state.busy)return;showRuleExample();void copy($('extractExample').textContent);};
+window.addEventListener('ruru-selection-change',()=>{if($('extractMode').value==='rules')showRuleExample();});
+window.addEventListener('ruru-session-clear',()=>{$('extractExample').textContent='';$('extractRuleHelp').open=false;});
+window.addEventListener('ruru-project-ready',()=>{$('extractExample').textContent='';$('extractRuleHelp').open=false;});
 $('extractMode').onchange=()=>{
  $('extractInput').value='';mode();
 };
 $('openExtract').onclick=()=>{
+ mode();
  $('extractPanel').hidden=false;
  $('extractPanel').scrollIntoView({behavior:'smooth',block:'start'});
 };

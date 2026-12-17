@@ -791,9 +791,51 @@ pre {
     margin-bottom:8px;
 }
 
-.lock input {
-    margin:25px 0 15px;
+.lock .field {
+    margin:16px 0;
 }
+.lock {
+    height:var(--vh);
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    justify-content:flex-start;
+    padding:max(22px,env(safe-area-inset-top)) 25px max(22px,env(safe-area-inset-bottom));
+}
+.lock-inner {
+    margin:auto 0;
+    flex-shrink:0;
+}
+.lock .brand-sub {margin-bottom:28px}
+.lock-password {position:relative}
+.lock-password #unlockPassword {padding-right:64px}
+.lock-password button {position:absolute;right:0;top:0;bottom:0;width:60px;min-height:0;font-size:12px;color:var(--sub)}
+.lock-recovery {margin-top:16px;border:0;text-align:center}
+.lock-recovery summary {color:var(--sub);font-size:12px}
+.lock-recovery button {margin-top:12px}
+#fileQuickTools {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
+#fileQuickTools button {font-size:13px;min-height:43px}
+#onlySelected[aria-pressed=true] {background:var(--accent);color:var(--reverse)}
+#fileSelectionSummary {display:flex;align-items:center;justify-content:space-between;gap:5px;margin:8px 0}
+#fileSelectionSummary .muted {flex:1;min-width:0;font-variant-numeric:tabular-nums}
+#fileSelectionSummary button {flex:0 0 auto;white-space:nowrap}
+#filePicker {padding:15px;margin:0 0 15px;background:var(--paper);border:1px solid var(--line)}
+#filePicker .h {margin:0 0 10px}
+#filePicker .h h2 {font-size:15px}
+#pickPaths {min-height:165px;max-height:42dvh;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-family:ui-monospace,Menlo,monospace}
+#pickSummary {font-size:12px;line-height:1.8;font-variant-numeric:tabular-nums;white-space:pre-wrap;overflow-wrap:anywhere}
+#pickIssues {max-height:32dvh;overflow:auto;overscroll-behavior:contain}
+.pick-issue {padding:11px 0;border-top:1px solid var(--line);overflow-wrap:anywhere;font-size:12px}
+.pick-suggestion {display:block;width:100%;text-align:left;min-height:40px;font-size:12px;color:var(--ink);overflow-wrap:anywhere}
+#pickMatches {max-height:25dvh;overflow:auto;font-size:12px;line-height:1.8;margin:8px 0;padding:8px;background:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
+#filePicker .row button {font-size:13px}
+#pickPreview {padding:10px 0}
+#pickPreview summary {font-size:12px}
+#filePicker .check {margin:10px 0}
+#extractHelp {padding:10px 12px;background:var(--soft);margin:12px 0}
+#extractExample {font-size:11px;max-height:30dvh;background:var(--paper)}
+#extractKeywordOptions {margin-bottom:15px}
+#extractKeywordOptions .field {margin:8px 0}
+.commit-sha {font:11px/1.7 ui-monospace,Menlo,monospace;overflow-wrap:anywhere;margin:10px 0;color:var(--sub)}
 
 .lock-note {
     text-align:center;
@@ -1060,10 +1102,35 @@ footer {
         <button class="link" id="newFile">＋ 新建文件</button>
     </div>
 
+    <div id="fileQuickTools">
+        <button type="button" class="primary" id="openFilePicker" aria-expanded="false" aria-controls="filePicker">清单选取</button>
+        <button type="button" class="secondary" id="onlySelected" aria-pressed="false">仅看已选</button>
+    </div>
+    <section id="filePicker" hidden>
+        <div class="h"><h2>清单选取</h2><button type="button" class="link" id="closeFilePicker">收起</button></div>
+        <div class="note" id="pickProject"></div>
+        <textarea id="pickPaths" aria-label="文件路径清单" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" placeholder="粘贴文件路径，每行一个或用逗号分隔。&#10;&#10;index.html&#10;studio/app.js&#10;studio/core/fonts.js"></textarea>
+        <div class="row">
+            <button type="button" class="secondary" id="pastePaths">粘贴清单</button>
+            <button type="button" class="secondary" id="clearPaths">清空清单</button>
+        </div>
+        <div id="pickSummary" role="status" aria-live="polite"></div>
+        <div id="pickIssues"></div>
+        <details id="pickPreview" hidden><summary>查看匹配文件</summary><div id="pickMatches"></div></details>
+        <label class="check"><input type="checkbox" id="pickKeep"><span>合并当前已勾选的文件</span></label>
+        <button type="button" class="primary" id="pickExport" disabled>直接导出 TXT</button>
+        <div class="row">
+            <button type="button" class="secondary" id="pickCopy" disabled>复制源码</button>
+            <button type="button" class="secondary" id="pickApply" disabled>应用勾选</button>
+        </div>
+        <div class="note">直接导出或复制不会改变原有勾选。应用勾选会更新 AI 文件范围；有未匹配项时需先确认处理。</div>
+    </section>
+
     <input id="search" placeholder="搜索文件名称或路径">
 
-    <div class="row">
+    <div id="fileSelectionSummary">
         <span class="muted" id="selectedCount">已选 0 个文件</span>
+        <button type="button" class="link" id="copySelectedPaths">复制路径</button>
         <button class="link" id="selectAll">全选</button>
         <button class="link" id="unselect">清空</button>
     </div>
@@ -1115,12 +1182,31 @@ footer {
         <label class="field">
             <span>提取方式</span>
             <select id="extractMode">
-                <option value="rules">粘贴 JSON 提取规则</option>
-                <option value="keyword">关键词搜索</option>
+                <option value="keyword" selected>关键词搜索</option>
                 <option value="lines">指定行号</option>
+                <option value="index">关键词筛选代码索引</option>
+                <option value="rules">粘贴 JSON 提取规则</option>
             </select>
         </label>
+        <div class="note" id="extractHelp"></div>
+        <details id="extractRuleHelp" hidden>
+            <summary>查看 JSON 规则示例</summary>
+            <pre id="extractExample"></pre>
+            <button type="button" class="secondary" id="copyRuleExample">复制规则示例</button>
+        </details>
         <textarea id="extractInput" class="code" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="粘贴提取规则 JSON"></textarea>
+        <div id="extractKeywordOptions" hidden>
+            <label class="field"><span>单文件关键词命中行数上限</span>
+                <select id="extractMaxHits">
+                    <option value="100">100 行</option>
+                    <option value="300" selected>300 行</option>
+                    <option value="500">500 行</option>
+                    <option value="1000">1000 行</option>
+                    <option value="2000">2000 行</option>
+                </select>
+            </label>
+            <label class="check"><input type="checkbox" id="extractCase"><span>区分英文字母大小写</span></label>
+        </div>
         <div class="row" id="extractContext" hidden>
             <label class="field"><span>向前提取行数</span><input id="extractBefore" type="number" value="5" min="0" max="500"></label>
             <label class="field"><span>向后提取行数</span><input id="extractAfter" type="number" value="10" min="0" max="500"></label>
@@ -1610,16 +1696,29 @@ footer {
         <div class="brand">Ruru Studio<sup>✦</sup></div>
         <div class="brand-sub">欢迎回来，兔兔</div>
 
-        <form id="unlockForm" autocomplete="on">
-            <input type="text" name="username" value="Ruru Studio" autocomplete="username" readonly aria-label="工作室账号" style="position:absolute;width:1px;height:1px;padding:0;margin:0;opacity:0;pointer-events:none" tabindex="-1">
-            <input type="password" id="unlockPassword" name="password" placeholder="输入工作室解锁密码" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required>
-            <button class="primary" type="submit" id="unlock">解锁工作室</button>
+        <form id="unlockForm" method="post" autocomplete="on" onsubmit="return false">
+            <label class="field" for="unlockUsername">
+                <span>工作室用户名</span>
+                <input type="text" id="unlockUsername" name="username" value="Ruru Studio" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" maxlength="64" placeholder="Ruru Studio">
+            </label>
+            <label class="field" for="unlockPassword">
+                <span>保险箱密码</span>
+            </label>
+            <div class="lock-password">
+                <input type="password" id="unlockPassword" name="password" placeholder="输入原来的解锁密码" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" required>
+                <button type="button" id="toggleUnlockPassword" aria-label="显示密码" aria-pressed="false">显示</button>
+            </div>
+            <button class="primary" type="submit" id="unlock" style="margin-top:18px">解锁工作室</button>
         </form>
-        <div class="note" style="text-align:center">支持系统密码自动填充</div>
+        <div class="note" style="text-align:center">用户名仅用于系统密码自动填充，不参与保险箱解密。</div>
 
         <div class="lock-note" id="unlockNote"></div>
 
-        <button class="secondary" id="forgotPassword">忘记密码，清除保险箱</button>
+        <details class="lock-recovery" id="lockRecovery">
+            <summary>忘记密码？</summary>
+            <p class="note">保险箱密码无法找回。清除后需要重新填写 GitHub 令牌和模型密钥，请勿误操作。</p>
+            <button type="button" class="secondary danger" id="forgotPassword">清除本机保险箱</button>
+        </details>
     </div>
 </section>
 
@@ -1819,8 +1918,10 @@ function updateStats() {
     $('changeCount').textContent =
         state.prepared?.files.length || 0;
 
-    $('selectedCount').textContent =
-        `已选 ${state.selected.size} 个文件`;
+    const selectedBytes = [...state.selected].reduce((sum,path) => sum + (state.files.get(path)?.size || 0),0);
+    $('selectedCount').textContent = state.selected.size
+        ? `已选 ${state.selected.size} 个 · ${(selectedBytes/1024).toFixed(1)} KB`
+        : '已选 0 个文件';
 
     $('modelTag').textContent =
         $('model').value.trim() || '尚未配置模型';
@@ -1884,6 +1985,11 @@ function setBusy(value) {
     });
 
     $('fileList').inert = value;
+    $('filePicker').inert = value;
+    $('extractKeywordOptions').inert = value;
+    for (const id of ['openFilePicker','onlySelected','copySelectedPaths','copyRuleExample']) {
+        $(id).disabled = value;
+    }
     $('projectList').inert = value;
     $('historyList').inert = value;
     for (const id of ['mapProject','handoffProject','indexSource','openExtract','runExtract','saveMemo','toggleGuard','pasteExtract','clearExtract','copyLight','downloadLight','extractMode','extractInput','extractBefore','extractAfter','projectMemo']) {
@@ -1897,6 +2003,7 @@ function setBusy(value) {
 
     $('commit').disabled =
         value ||
+        projectProtected() ||
         !state.prepared ||
         !$('reviewed').checked;
 }
@@ -2611,9 +2718,11 @@ function renderFiles() {
         .trim()
         .toLowerCase();
 
+    const selectedOnly = $('onlySelected').getAttribute('aria-pressed') === 'true';
     const paths = [...state.files.keys()]
         .sort()
         .filter(path =>
+            (!selectedOnly || state.selected.has(path)) &&
             path.toLowerCase().includes(word)
         );
 
@@ -2648,7 +2757,9 @@ function renderFiles() {
             }
 
             clearChat();
-            updateStats();
+            if (selectedOnly && !check.checked) renderFiles();
+            else updateStats();
+            window.dispatchEvent(new Event('ruru-selection-change'));
         };
 
         const name = node('div','path',path);
@@ -3967,6 +4078,15 @@ async function commitChanges() {
     toast(resultTitle);
 
     if (direct) {
+        for (const id of ['result','lastResult']) {
+            const box = $(id).querySelector('.box');
+            if (box) {
+                box.append(
+                    node('div','commit-sha',commit.sha),
+                    button('复制完整提交 SHA',() => copy(commit.sha),'secondary')
+                );
+            }
+        }
         try {
             await syncProject();
         } catch {
@@ -5632,6 +5752,33 @@ function clearSession() {
     log('');
 }
 
+function resetUnlockView() {
+    $('unlockPassword').type = 'password';
+    $('toggleUnlockPassword').textContent = '显示';
+    $('toggleUnlockPassword').setAttribute('aria-pressed','false');
+    $('toggleUnlockPassword').setAttribute('aria-label','显示密码');
+    $('lockRecovery').open = false;
+    $('lockScreen').scrollTop = 0;
+    const saved = readStore('ruru_unlock_username_v1','Ruru Studio');
+    $('unlockUsername').value = typeof saved === 'string' && saved.trim() ? saved.slice(0,64) : 'Ruru Studio';
+}
+
+$('toggleUnlockPassword').onclick = () => {
+    const input = $('unlockPassword');
+    const visible = input.type === 'password';
+    input.type = visible ? 'text' : 'password';
+    $('toggleUnlockPassword').textContent = visible ? '隐藏' : '显示';
+    $('toggleUnlockPassword').setAttribute('aria-pressed',String(visible));
+    $('toggleUnlockPassword').setAttribute('aria-label',visible ? '隐藏密码' : '显示密码');
+};
+
+$('unlockUsername').addEventListener('keydown',event => {
+    if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        $('unlockPassword').focus();
+    }
+});
+
 function lockStudio() {
     if (state.busy) {
         toast('请等待当前操作完成');
@@ -5649,7 +5796,7 @@ function lockStudio() {
     clearSession();
 
     state.locked = true;
-
+    resetUnlockView();
     $('unlockPassword').value = '';
     $('unlockNote').textContent = '';
 
@@ -5704,7 +5851,9 @@ bind('saveVault',async () => {
 });
 
 async function unlockStudio() {
+    if (!state.locked || $('unlock').disabled) return;
     const password = $('unlockPassword').value;
+    const username = $('unlockUsername').value.trim().slice(0,64);
 
     if (!password) {
         $('unlockNote').textContent =
@@ -5714,7 +5863,10 @@ async function unlockStudio() {
     }
 
     $('unlock').disabled = true;
-
+    $('forgotPassword').disabled = true;
+    $('toggleUnlockPassword').disabled = true;
+    $('unlockUsername').readOnly = true;
+    $('unlockPassword').readOnly = true;
     $('unlockNote').textContent =
         '正在解锁……';
 
@@ -5745,8 +5897,14 @@ async function unlockStudio() {
             String(data.githubToken || '');
 
         loadProfile(activeProfile);
-
+        try {
+            if (username && username !== password && !containsCredential(username)) {
+                writeStore('ruru_unlock_username_v1',username);
+            }
+        } catch {}
         $('unlockPassword').value = '';
+        resetUnlockView();
+        document.activeElement?.blur();
 
         state.locked = false;
         state.lastActivity = Date.now();
@@ -5772,6 +5930,14 @@ async function unlockStudio() {
 
     } finally {
         $('unlock').disabled = false;
+        $('forgotPassword').disabled = false;
+        $('toggleUnlockPassword').disabled = false;
+        $('unlockUsername').readOnly = false;
+        $('unlockPassword').readOnly = false;
+        $('unlockPassword').type = 'password';
+        $('toggleUnlockPassword').textContent = '显示';
+        $('toggleUnlockPassword').setAttribute('aria-pressed','false');
+        $('toggleUnlockPassword').setAttribute('aria-label','显示密码');
     }
 }
 
@@ -5906,6 +6072,7 @@ $('plan').addEventListener('input',() => {
 $('reviewed').onchange = () => {
     $('commit').disabled =
         state.busy ||
+        projectProtected() ||
         !state.prepared ||
         !$('reviewed').checked;
 };
@@ -5930,23 +6097,27 @@ $('selectAll').onclick = () => {
         .trim()
         .toLowerCase();
 
+    if ($('onlySelected').getAttribute('aria-pressed') === 'true') {
+        toast('当前仅显示已选文件，请先切换为全部文件');
+        return;
+    }
     for (const path of state.files.keys()) {
         if (path.toLowerCase().includes(word)) {
             state.selected.add(path);
         }
     }
-
     clearChat();
-
     renderFiles();
+    window.dispatchEvent(new Event('ruru-selection-change'));
 };
 
 $('unselect').onclick = () => {
     state.selected.clear();
-
+    $('onlySelected').setAttribute('aria-pressed','false');
+    $('onlySelected').textContent = '仅看已选';
     clearChat();
-
     renderFiles();
+    window.dispatchEvent(new Event('ruru-selection-change'));
 };
 
 bind('copyFiles',async () => {
@@ -6143,7 +6314,7 @@ function initialize() {
 
     if (localStorage.getItem(STORE.vault)) {
         state.locked = true;
-
+        resetUnlockView();
         $('lockScreen').hidden = false;
     }
 }
@@ -6151,6 +6322,7 @@ function initialize() {
 initialize();
 
 </script>
+<script src="./tools/file-picker.js"></script>
 <script src="./tools/workspace.js"></script>
 <script src="./tools/extract.js"></script>
 </body>
