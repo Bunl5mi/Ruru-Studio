@@ -1077,6 +1077,62 @@ footer {
         <button class="primary" id="exportFiles">导出 TXT</button>
     </div>
 
+    <div class="divider"></div>
+    <div class="h">
+        <h2>轻量开发</h2>
+        <span class="tag good">无需 AI 费用</span>
+    </div>
+    <div class="row">
+        <button class="secondary" id="mapProject">项目地图</button>
+        <button class="secondary" id="handoffProject">开发交接</button>
+    </div>
+    <div class="row">
+        <button class="secondary" id="indexSource">代码索引</button>
+        <button class="primary" id="openExtract">源码提取</button>
+    </div>
+    <details id="projectMemoBox">
+        <summary>项目备忘与保护设置</summary>
+        <div class="note" id="guardStatus"></div>
+        <button class="secondary" id="toggleGuard">设置只读保护</button>
+        <label class="field">
+            <span>项目开发记录 · 仅保存在本机</span>
+            <textarea id="projectMemo" placeholder="例如：当前已完成推文模板，下一步迁移备忘录。"></textarea>
+        </label>
+        <button class="secondary" id="saveMemo">保存项目备忘</button>
+    </details>
+    <div id="lightOutput" hidden>
+        <div class="h"><h2 id="lightTitle">导出预览</h2><button class="link" id="closeLight">收起</button></div>
+        <div class="note" id="lightStats"></div>
+        <pre class="box" id="lightPreview"></pre>
+        <div class="row">
+            <button class="secondary" id="copyLight">复制结果</button>
+            <button class="primary" id="downloadLight">导出 TXT</button>
+        </div>
+    </div>
+    <div id="extractPanel" hidden>
+        <div class="h"><h2>源码提取</h2><button class="link" id="closeExtract">收起</button></div>
+        <div class="note">使用上方勾选的文件，或粘贴指定文件路径的提取规则。不修改 GitHub，不调用模型。</div>
+        <label class="field">
+            <span>提取方式</span>
+            <select id="extractMode">
+                <option value="rules">粘贴 JSON 提取规则</option>
+                <option value="keyword">关键词搜索</option>
+                <option value="lines">指定行号</option>
+            </select>
+        </label>
+        <textarea id="extractInput" class="code" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="粘贴提取规则 JSON"></textarea>
+        <div class="row" id="extractContext" hidden>
+            <label class="field"><span>向前提取行数</span><input id="extractBefore" type="number" value="5" min="0" max="500"></label>
+            <label class="field"><span>向后提取行数</span><input id="extractAfter" type="number" value="10" min="0" max="500"></label>
+        </div>
+        <div class="row">
+            <button class="secondary" id="pasteExtract">粘贴</button>
+            <button class="secondary" id="clearExtract">清空</button>
+        </div>
+        <button class="primary" id="runExtract">开始提取</button>
+    </div>
+    <div class="divider"></div>
+
     <button class="secondary" id="exportProject">一键导出全部项目代码</button>
 
     <div class="note">
@@ -1438,6 +1494,8 @@ footer {
             <option value="15" selected>15 分钟</option>
             <option value="30">30 分钟</option>
             <option value="60">60 分钟</option>
+            <option value="120">2 小时</option>
+            <option value="240">4 小时</option>
         </select>
     </label>
 
@@ -1552,13 +1610,12 @@ footer {
         <div class="brand">Ruru Studio<sup>✦</sup></div>
         <div class="brand-sub">欢迎回来，兔兔</div>
 
-        <input
-            type="password"
-            id="unlockPassword"
-            placeholder="输入工作室解锁密码"
-            autocomplete="current-password">
-
-        <button class="primary" id="unlock">解锁工作室</button>
+        <form id="unlockForm" autocomplete="on">
+            <input type="text" name="username" value="Ruru Studio" autocomplete="username" readonly aria-label="工作室账号" style="position:absolute;width:1px;height:1px;padding:0;margin:0;opacity:0;pointer-events:none" tabindex="-1">
+            <input type="password" id="unlockPassword" name="password" placeholder="输入工作室解锁密码" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+            <button class="primary" type="submit" id="unlock">解锁工作室</button>
+        </form>
+        <div class="note" style="text-align:center">支持系统密码自动填充</div>
 
         <div class="lock-note" id="unlockNote"></div>
 
@@ -1829,6 +1886,14 @@ function setBusy(value) {
     $('fileList').inert = value;
     $('projectList').inert = value;
     $('historyList').inert = value;
+    for (const id of ['mapProject','handoffProject','indexSource','openExtract','runExtract','saveMemo','toggleGuard','pasteExtract','clearExtract','copyLight','downloadLight','extractMode','extractInput','extractBefore','extractAfter','projectMemo']) {
+        if ($(id)) $(id).disabled = value;
+    }
+    if (!value && projectProtected()) {
+        $('commit').disabled = true;
+        $('newFile').disabled = true;
+        $('saveEditor').disabled = true;
+    }
 
     $('commit').disabled =
         value ||
@@ -2379,6 +2444,8 @@ async function connectProject(
         tree.tree.map(item => [item.path,item])
     );
 
+    window.dispatchEvent(new Event('ruru-project-ready'));
+
     for (const [path,cached] of state.cache) {
         if (
             state.files.get(path)?.sha !== cached.sha
@@ -2534,6 +2601,9 @@ function renderProjects() {
 
 function renderFiles() {
     const list = $('fileList');
+    if (state.repo && projectProtected()) {
+        $('projectStatus').textContent = '● ' + state.branch + ' · ' + state.files.size + ' 个文件 · 只读保护';
+    }
 
     list.replaceChildren();
 
@@ -3012,6 +3082,7 @@ $('downloadEditor').onclick = () => {
 
 bind('newFile',async () => {
     requireRepo();
+    requireEditableProject();
 
     const path = await dialog(
         '新建文件',
@@ -3033,6 +3104,7 @@ bind('newFile',async () => {
 });
 
 bind('saveEditor',async () => {
+    requireEditableProject();
     if (editor.sha !== state.sha) {
         throw new Error('项目已经变化，请重新打开文件');
     }
@@ -3401,6 +3473,7 @@ function renderChanges(prepared) {
 
 async function checkPlan() {
     requireRepo();
+    requireEditableProject();
 
     invalidate();
 
@@ -3616,8 +3689,21 @@ async function checkPlan() {
 
 /* GitHub 提交与恢复 */
 
+function projectProtected() {
+    if (!state.repo) return false;
+    if (state.repo.toLowerCase() === 'bunl5mi/rabbit') return true;
+    return readStore('ruru_readonly_v1_' + state.repo.toLowerCase(),false) === true;
+}
+
+function requireEditableProject() {
+    if (projectProtected()) {
+        throw new Error('当前仓库已启用只读保护，禁止修改。');
+    }
+}
+
 function requireWrite() {
     requireRepo();
+    requireEditableProject();
 
     if (!state.token) {
         throw new Error('请填写 GitHub 写入令牌并重新连接项目');
@@ -3633,6 +3719,7 @@ async function verifyHead(sha) {
 }
 
 async function updateBranch(sha,commitSha) {
+    requireEditableProject();
     await verifyHead(sha);
 
     return github(
@@ -5489,6 +5576,7 @@ async function decryptVault(password,vault) {
 }
 
 function clearSession() {
+    window.dispatchEvent(new Event('ruru-session-clear'));
     state.controller?.abort();
 
     state.repo = '';
@@ -5687,18 +5775,10 @@ async function unlockStudio() {
     }
 }
 
-$('unlock').onclick = () => {
-    void unlockStudio();
-};
-
-$('unlockPassword').onkeydown = event => {
-    if (
-        event.key === 'Enter' &&
-        !$('unlock').disabled
-    ) {
-        void unlockStudio();
-    }
-};
+$('unlockForm').addEventListener('submit',event => {
+    event.preventDefault();
+    if (!$('unlock').disabled) void unlockStudio();
+});
 
 $('lockNow').onclick = lockStudio;
 
@@ -6071,5 +6151,7 @@ function initialize() {
 initialize();
 
 </script>
+<script src="./tools/workspace.js"></script>
+<script src="./tools/extract.js"></script>
 </body>
 </html>
