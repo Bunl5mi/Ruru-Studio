@@ -513,9 +513,23 @@ header {
     color:var(--ink);
 }
 
-body.typing .nav {
-    display:none;
+.nav {
+    isolation:isolate;
 }
+
+#repairPanel {margin:16px 0;padding:15px;background:var(--paper);border:1px solid var(--line)}
+#repairPanel .h {margin:0 0 10px}
+#repairPanel .h h2 {font-size:15px}
+#repairInput {min-height:170px;max-height:42dvh;white-space:pre-wrap;overflow-wrap:anywhere}
+#repairInfo,#draftInfo {font-size:11px;line-height:1.8;overflow-wrap:anywhere;white-space:pre-wrap}
+#repairInfo {margin:8px 0 12px}
+#repairPanel .row button,#repairTools button,#draftTools button {font-size:12px;min-height:43px}
+#repairTools,#draftTools {margin:8px 0}
+#repairPreview {max-height:34dvh;overflow:auto;background:var(--soft);font-size:11px;white-space:pre-wrap}
+#draftInfo {margin:9px 0;color:var(--sub)}
+#repairError {white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin:10px 0}
+#repairCurrent {margin-top:10px}
+#repairSchema {font-size:11px;background:var(--soft);max-height:30dvh}
 
 details {
     padding:13px 0;
@@ -1349,6 +1363,31 @@ footer {
 
     <input id="planFile" type="file" accept=".json,.txt,text/plain,application/json" hidden>
 
+    <div class="row" id="repairTools">
+        <button type="button" class="secondary" id="openRepair">局部修复</button>
+        <button type="button" class="secondary" id="undoRepair" disabled>撤销修复</button>
+    </div>
+    <div class="row" id="draftTools">
+        <button type="button" class="secondary" id="restoreDraft" disabled>恢复草稿</button>
+        <button type="button" class="secondary danger" id="removeDraft" disabled>删除草稿</button>
+    </div>
+    <div id="draftInfo" role="status" aria-live="polite"></div>
+    <section id="repairPanel" hidden>
+        <div class="h"><h2>局部修复</h2><button type="button" class="link" id="closeRepair">收起</button></div>
+        <div class="muted" id="repairInfo"></div>
+        <textarea class="code" id="repairInput" aria-label="局部修复指令" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="粘贴局部修复 JSON，不需要重新粘贴完整更新方案"></textarea>
+        <div class="row">
+            <button type="button" class="secondary" id="pasteRepair">粘贴修复指令</button>
+            <button type="button" class="secondary" id="clearRepair">清空指令</button>
+        </div>
+        <div class="danger" id="repairError" role="alert" hidden></div>
+        <pre id="repairPreview" hidden></pre>
+        <button type="button" class="primary" id="applyRepair">检查并应用修复</button>
+        <div class="row"><button type="button" class="secondary" id="copyRepairInfo">复制修复资料</button></div>
+        <details><summary>修复指令格式</summary><pre id="repairSchema"></pre><div class="note">序号从 1 开始。所有序号均指修复前的原方案。支持 set、replace、before、after、remove。一次修复同一序号只允许出现一次。</div></details>
+        <div class="note">只调整当前更新方案，不直接提交 GitHub。修复后重新执行完整检查。</div>
+    </section>
+
     <button class="primary" id="checkPlan">检查更新</button>
 
     <div id="errorBox" hidden>
@@ -1362,6 +1401,7 @@ footer {
             <button class="secondary" id="copyError">复制错误报告</button>
             <button class="secondary" id="exportError">导出相关文件</button>
         </div>
+        <button type="button" class="primary" id="repairCurrent" hidden>修复此项</button>
     </div>
 
     <div id="preview" hidden>
@@ -1799,7 +1839,7 @@ footer {
         <form id="unlockForm" method="post" autocomplete="on" onsubmit="return false">
             <label class="field" for="unlockUsername">
                 <span>工作室用户名</span>
-                <input type="text" id="unlockUsername" name="username" value="Ruru Studio" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" maxlength="64" placeholder="Ruru Studio">
+                <input type="text" id="unlockUsername" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" maxlength="64" placeholder="Ruru Studio">
             </label>
             <label class="field" for="unlockPassword">
                 <span>保险箱密码</span>
@@ -1810,7 +1850,7 @@ footer {
             </div>
             <button class="primary" type="submit" id="unlock" style="margin-top:18px">解锁工作室</button>
         </form>
-        <div class="note" style="text-align:center">用户名仅用于系统密码自动填充，不参与保险箱解密。</div>
+        <div class="note" style="text-align:center">可直接使用苹果密码自动填充。用户名可以留空，不影响保险箱解锁。</div>
 
         <div class="lock-note" id="unlockNote"></div>
 
@@ -1840,6 +1880,7 @@ const STORE = {
 };
 
 const encoder = new TextEncoder();
+let draftCryptoKey = null;
 
 const state = {
     repo:'',
@@ -1988,6 +2029,8 @@ function page(id) {
     });
 
     if (id === 'projects') {
+        $('deployBody').hidden = true;
+        $('deployToggle').setAttribute('aria-expanded','false');
         renderProjects();
     }
 
@@ -2267,24 +2310,10 @@ window.addEventListener('resize',viewport);
 
 viewport();
 
-document.addEventListener('focusin',event => {
-    if (event.target.matches(
-        'textarea,input:not([type=checkbox]):not([type=radio])'
-    )) {
-        document.body.classList.add('typing');
-    }
-});
+window.addEventListener('pageshow',viewport);
 
 document.addEventListener('focusout',() => {
-    setTimeout(() => {
-        if (!document.activeElement?.matches(
-            'textarea,input:not([type=checkbox]):not([type=radio])'
-        )) {
-            document.body.classList.remove('typing');
-        }
-
-        viewport();
-    },150);
+    setTimeout(viewport,150);
 });
 
 /* 文件与地址 */
@@ -3645,6 +3674,7 @@ function showError(error,index,change) {
         ? '错误报告可能含有敏感内容，已隐藏。请检查更新方案，勿发送密钥。'
         : report;
     state.errorFile = change?.file || '';
+    window.dispatchEvent(new CustomEvent('ruru-plan-error',{detail:{index,change}}));
 
     $('errorText').textContent = state.error;
     $('errorText').style.whiteSpace = 'pre-wrap';
@@ -3787,6 +3817,7 @@ function renderChanges(prepared) {
 async function checkPlan() {
     requireRepo();
     requireEditableProject();
+    window.dispatchEvent(new Event('ruru-plan-check'));
 
     invalidate();
 
@@ -3954,6 +3985,7 @@ async function checkPlan() {
         }
 
         for (const file of files) {
+            index = -1;
             change = {file:file.path};
 
             if (file.deleted) continue;
@@ -3999,6 +4031,9 @@ async function checkPlan() {
 
     } catch (error) {
         showError(error,index,change);
+        if (window.RuruRepair) {
+            try { await window.RuruRepair.annotate(); } catch {}
+        }
 
         throw error;
     }
@@ -4266,6 +4301,7 @@ async function commitChanges() {
     invalidate();
 
     $('plan').value = '';
+    window.dispatchEvent(new Event('ruru-plan-committed'));
 
     showResult(
         $('result'),
@@ -5906,6 +5942,8 @@ async function decryptVault(password,vault) {
         base64ToBytes(vault.data)
     );
 
+    draftCryptoKey = key;
+
     return JSON.parse(
         new TextDecoder().decode(result)
     );
@@ -5913,6 +5951,7 @@ async function decryptVault(password,vault) {
 
 function clearSession() {
     window.dispatchEvent(new Event('ruru-session-clear'));
+    draftCryptoKey = null;
     state.controller?.abort();
 
     state.repo = '';
@@ -5975,8 +6014,7 @@ function resetUnlockView() {
     $('toggleUnlockPassword').setAttribute('aria-label','显示密码');
     $('lockRecovery').open = false;
     $('lockScreen').scrollTop = 0;
-    const saved = readStore('ruru_unlock_username_v1','Ruru Studio');
-    $('unlockUsername').value = typeof saved === 'string' && saved.trim() ? saved.slice(0,64) : 'Ruru Studio';
+    if ($('unlockUsername').value) $('unlockUsername').value = '';
 }
 
 $('toggleUnlockPassword').onclick = () => {
@@ -6055,6 +6093,8 @@ bind('saveVault',async () => {
     );
 
     writeStore(STORE.vault,vault);
+    draftCryptoKey = await deriveKey(password,base64ToBytes(vault.salt));
+    window.dispatchEvent(new Event('ruru-vault-ready'));
 
     $('vaultPassword').value = '';
     $('vaultConfirm').value = '';
@@ -6069,7 +6109,7 @@ bind('saveVault',async () => {
 async function unlockStudio() {
     if (!state.locked || $('unlock').disabled) return;
     const password = $('unlockPassword').value;
-    const username = $('unlockUsername').value.trim().slice(0,64);
+    const unlockUsername = $('unlockUsername');
 
     if (!password) {
         $('unlockNote').textContent =
@@ -6113,11 +6153,7 @@ async function unlockStudio() {
             String(data.githubToken || '');
 
         loadProfile(activeProfile);
-        try {
-            if (username && username !== password && !containsCredential(username)) {
-                writeStore('ruru_unlock_username_v1',username);
-            }
-        } catch {}
+        unlockUsername.value = '';
         $('unlockPassword').value = '';
         resetUnlockView();
         document.activeElement?.blur();
@@ -6374,6 +6410,7 @@ $('pastePlan').onclick = async () => {
         if (state.busy || state.locked) return;
 
         $('plan').value = text;
+        $('plan').dispatchEvent(new Event('input'));
 
         invalidate();
 
@@ -6405,6 +6442,7 @@ $('planFile').onchange = event => {
         }
 
         $('plan').value = await file.text();
+        $('plan').dispatchEvent(new Event('input'));
 
         invalidate();
 
@@ -6416,6 +6454,7 @@ $('planFile').onchange = event => {
 
 $('clearPlan').onclick = () => {
     $('plan').value = '';
+    $('plan').dispatchEvent(new Event('input'));
 
     invalidate();
 
@@ -6543,5 +6582,6 @@ initialize();
 <script src="./tools/workspace.js"></script>
 <script src="./tools/extract.js"></script>
 <script src="./tools/efficiency.js"></script>
+<script src="./tools/repair.js?v=1"></script>
 </body>
 </html>
