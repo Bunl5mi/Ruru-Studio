@@ -153,7 +153,7 @@ $('pastePaths').onclick=async()=>{
  }catch{if(active()&&!panel.hidden){input.focus();toast('请长按输入框粘贴文件清单');}}
 };
 bind('pickExport',async()=>{const paths=verified();await exportTxt(paths);});
-bind('pickCopy',async()=>{const paths=verified();const text=await collectFiles(paths);await copy(text);});
+bind('pickCopy',async()=>{const paths=verified();const text=await collectFiles(paths);const header=['Ruru Studio','仓库：'+state.repo,'分支：'+state.branch,'提交：'+state.sha].join('\n');await copy(header+'\n'+text);});
 bind('pickApply',async()=>{
  const paths=verified();
  const changed=paths.length!==state.selected.size||paths.some(p=>!state.selected.has(p));
@@ -166,6 +166,7 @@ bind('pickApply',async()=>{
  $('onlySelected').textContent='查看全部';
  $('search').value='';
  setPanel(false);renderFiles();
+ window.dispatchEvent(new Event('ruru-selection-change'));
  toast('已选取 '+paths.length+' 个文件');
 });
 $('onlySelected').onclick=()=>{

@@ -845,6 +845,23 @@ pre {
 .lock-recovery {margin-top:16px;border:0;text-align:center}
 .lock-recovery summary {color:var(--sub);font-size:12px}
 .lock-recovery button {margin-top:12px}
+#fileGroupsPanel{background:var(--paper);border:1px solid var(--line);padding:15px;margin:12px 0}
+#fileGroupsPanel .h{margin:0 0 10px}
+#fileGroupsPanel .h h2{font-size:15px}
+.file-group{border-bottom:1px solid var(--line);padding:14px 0}
+.file-group strong{display:block;font-size:14px;font-weight:550;overflow-wrap:anywhere}
+.file-group .muted{margin-top:4px;font-size:11px}
+.file-group .row{gap:7px;margin:10px 0 0}
+.file-group .row button{font-size:12px;min-height:40px;padding:8px 4px}
+.file-group .row button:last-child{flex:0 0 54px}
+.file-group details{border:0;padding:8px 0 0}
+.file-group details summary{font-size:12px;color:var(--sub)}
+.file-group pre{font-size:11px;max-height:24dvh;background:var(--soft)}
+#selectedEstimate{margin:0 0 11px;font-size:11px;line-height:1.7;font-variant-numeric:tabular-nums}
+#changeSummary{font-size:12px;line-height:1.9;margin:10px 0 15px;background:var(--soft);padding:11px 13px;white-space:pre-wrap;font-variant-numeric:tabular-nums}
+#errorText{max-height:48dvh;overflow:auto;overscroll-behavior:contain;font-size:12px}
+#quickRules{margin:10px 0 12px}
+#extractInput{white-space:pre-wrap;overflow-wrap:anywhere}
 #fileQuickTools {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
 #fileQuickTools button {font-size:13px;min-height:43px}
 #onlySelected[aria-pressed=true] {background:var(--accent);color:var(--reverse)}
@@ -1204,6 +1221,7 @@ footer {
         <button class="link" id="unselect">清空</button>
     </div>
 
+    <div class="muted" id="selectedEstimate" hidden></div>
     <div class="list" id="fileList">
         <div class="empty">请先连接项目</div>
     </div>
@@ -1226,6 +1244,17 @@ footer {
         <button class="secondary" id="indexSource">代码索引</button>
         <button class="primary" id="openExtract">源码提取</button>
     </div>
+    <div class="row">
+        <button type="button" class="secondary" id="quickHandoff">精简交接</button>
+        <button type="button" class="secondary" id="fileGroupsButton" aria-expanded="false" aria-controls="fileGroupsPanel">文件组合</button>
+    </div>
+    <section id="fileGroupsPanel" hidden>
+        <div class="h"><h2>常用文件组合</h2><button type="button" class="link" id="closeFileGroups">收起</button></div>
+        <div class="note" id="fileGroupsInfo"></div>
+        <button type="button" class="primary" id="saveFileGroup">保存当前文件组合</button>
+        <div id="fileGroupsList"></div>
+        <div class="note">组合按仓库及分支独立保存，仅记录路径，不保存源码。删除组合不会修改 GitHub。</div>
+    </section>
     <details id="projectMemoBox">
         <summary>项目备忘与保护设置</summary>
         <div class="note" id="guardStatus"></div>
@@ -1245,6 +1274,7 @@ footer {
             <button class="primary" id="downloadLight">导出 TXT</button>
         </div>
     </div>
+    <button type="button" class="secondary" id="quickRules">粘贴提取 JSON</button>
     <div id="extractPanel" hidden>
         <div class="h"><h2>源码提取</h2><button class="link" id="closeExtract">收起</button></div>
         <div class="note">使用上方勾选的文件，或粘贴指定文件路径的提取规则。不修改 GitHub，不调用模型。</div>
@@ -1342,6 +1372,7 @@ footer {
         </div>
 
         <div class="box" id="planTitle"></div>
+        <div id="changeSummary" hidden></div>
         <div id="changes"></div>
 
         <div class="h">
@@ -1991,6 +2022,17 @@ function updateStats() {
     $('selectedCount').textContent = state.selected.size
         ? `已选 ${state.selected.size} 个 · ${(selectedBytes/1024).toFixed(1)} KB`
         : '已选 0 个文件';
+    $('selectedEstimate').hidden = !state.selected.size;
+    const knownText = [...state.selected].every(path => {
+        const cached = state.cache.get(path);
+        return cached && cached.sha === state.files.get(path)?.sha;
+    });
+    const amount = knownText
+        ? [...state.selected].reduce((sum,path) => sum + state.cache.get(path).text.length,0)
+        : selectedBytes;
+    $('selectedEstimate').textContent = knownText
+        ? `已读取 ${fmt(amount)} 字符 · 粗估 ${fmt(Math.ceil(amount/3))} Tokens · 非实际计费`
+        : '文件大小来自 GitHub，读取后可查看字符与 Token 粗估。';
 
     $('modelTag').textContent =
         $('model').value.trim() || '尚未配置模型';
@@ -2056,6 +2098,10 @@ function setBusy(value) {
     $('fileList').inert = value;
     $('filePicker').inert = value;
     $('extractKeywordOptions').inert = value;
+    $('fileGroupsPanel').inert = value;
+    for (const id of ['quickHandoff','fileGroupsButton','quickRules']) {
+        $(id).disabled = value;
+    }
     for (const id of ['openFilePicker','onlySelected','copySelectedPaths','copyRuleExample']) {
         $(id).disabled = value;
     }
@@ -3497,6 +3543,73 @@ function localDifference(before,after) {
     };
 }
 
+function buildAnchorDiagnostic(text,change) {
+    if (typeof text !== 'string' || !text.length || containsCredential(text)) return '';
+    const entries = change.find !== undefined
+        ? [['定位代码',change.find]]
+        : [['开始定位',change.start],['结束定位',change.end]];
+    const lines = text.replace(/\r\n?/g,'\n').split('\n');
+    const result = [];
+    const simplify = value => value.trim().replace(/\s+/g,' ');
+    const source = lines.join('\n');
+    for (const [label,raw] of entries) {
+        if (typeof raw !== 'string' || !raw || raw.length > 100000 || containsCredential(raw)) continue;
+        const anchor = raw.replace(/\r\n?/g,'\n');
+        const positions = [];
+        let offset = 0;
+        while (offset < source.length && positions.length < 8) {
+            const found = source.indexOf(anchor,offset);
+            if (found < 0) break;
+            positions.push(source.slice(0,found).split('\n').length);
+            offset = found+1;
+        }
+        if (positions.length === 1) continue;
+        result.push('',label+'诊断：');
+        let candidates = [];
+        if (positions.length > 1) {
+            result.push('存在多个精确匹配，行号：'+positions.join('、')+(positions.length===8?'（仅列前 8 处）':''));
+            candidates = positions.slice(0,3).map(line => ({line,score:100}));
+        } else {
+            const keys = anchor.split('\n').map(simplify).filter(v=>v.length>=4).sort((a,b)=>Math.min(b.length,100)-Math.min(a.length,100)).slice(0,3);
+            const tokens = [...new Set(keys.join(' ').match(/[a-zA-Z_$][a-zA-Z0-9_$]{3,}|[\u4e00-\u9fff]{2,}/g)||[])].slice(0,15);
+            if (!keys.length) {result.push('定位文本太短，请重新提供源文件。');continue;}
+            for (let i=0;i<lines.length;i++) {
+                const actual=simplify(lines[i].slice(0,3000));
+                if (!actual) continue;
+                let score=0;
+                for (const key of keys) {
+                    if (actual===key) score=Math.max(score,100);
+                    else if (key.length>=9&&actual.includes(key)) score=Math.max(score,90);
+                    else if (actual.length>=12&&key.includes(actual)) score=Math.max(score,70);
+                }
+                if (tokens.length) {
+                    const matched=tokens.filter(token=>actual.includes(token)).length;
+                    if (matched>=Math.min(2,tokens.length)) score=Math.max(score,Math.round(matched/tokens.length*65));
+                }
+                if (score>=35) candidates.push({line:i+1,score});
+            }
+            candidates.sort((a,b)=>b.score-a.score||a.line-b.line);
+            const distinct=[];
+            for (const candidate of candidates) {
+                if (distinct.every(item=>Math.abs(item.line-candidate.line)>7))distinct.push(candidate);
+                if (distinct.length>=3)break;
+            }
+            candidates=distinct;
+            if (!candidates.length) {result.push('未找到可靠的相关位置，请导出对应源码。');continue;}
+            result.push('以下是可能相关的位置，仅供诊断，未自动应用。');
+        }
+        for (const item of candidates) {
+            const first=Math.max(0,item.line-4);
+            const end=Math.min(lines.length,item.line+3);
+            const snippet=lines.slice(first,end).map((line,i)=>'L'+(first+i+1)+' | '+(line.length>500?line.slice(0,500)+'…［已截断］':line)).join('\n');
+            if (!containsCredential(snippet))result.push('','第 '+item.line+' 行附近：',snippet);
+        }
+    }
+    if (!result.length)return '';
+    const output=['','—— 本地匹配诊断 ——','基于当前操作前的临时代码，行号及提示不属于源码。',...result].join('\n');
+    return output.length>6500?output.slice(0,6500)+'\n诊断内容已截断。':output;
+}
+
 function showError(error,index,change) {
     const parts = [
         'Ruru Studio 更新检查报告',
@@ -3524,7 +3637,13 @@ function showError(error,index,change) {
         );
     }
 
-    state.error = parts.join('\n');
+    if (error.anchorDiagnostic && !containsCredential(error.anchorDiagnostic)) {
+        parts.push(error.anchorDiagnostic);
+    }
+    const report = parts.join('\n');
+    state.error = containsCredential(report)
+        ? '错误报告可能含有敏感内容，已隐藏。请检查更新方案，勿发送密钥。'
+        : report;
     state.errorFile = change?.file || '';
 
     $('errorText').textContent = state.error;
@@ -3555,6 +3674,20 @@ function renderChanges(prepared) {
         prepared.branch;
 
     $('planTitle').style.whiteSpace = 'pre-wrap';
+    const created = prepared.files.filter(file => file.created).length;
+    const deleted = prepared.files.filter(file => file.deleted).length;
+    const modified = prepared.files.length-created-deleted;
+    const changesCount = prepared.files.reduce((sum,file) => sum+file.diffs.length,0);
+    const beforeBytes = prepared.files.reduce((sum,file) => sum+encoder.encode(file.old).length,0);
+    const afterBytes = prepared.files.reduce((sum,file) => sum+(file.deleted?0:encoder.encode(file.text).length),0);
+    const difference = (afterBytes-beforeBytes)/1024;
+    $('changeSummary').hidden = false;
+    $('changeSummary').textContent = [
+        `新建 ${created} · 修改 ${modified} · 删除 ${deleted}`,
+        `共 ${changesCount} 处变化 · 文件净变化 ${difference>=0?'+':''}${difference.toFixed(1)} KB`,
+        '基准版本：' + prepared.sha.slice(0,12),
+        prepared.sensitive ? '注意：包含整文件覆盖、删除或重命名，请仔细核对。' : '未包含整文件覆盖、删除或重命名操作。'
+    ].join('\n');
 
     for (const file of prepared.files) {
         const detail = node('details');
@@ -3779,10 +3912,14 @@ async function checkPlan() {
                 sensitive = true;
 
             } else {
-                file.text = changeText(
-                    file.text,
-                    change
-                );
+                try {
+                    file.text = changeText(file.text,change);
+                } catch (error) {
+                    if (/未找到原始代码|匹配了多个位置/.test(error.message)) {
+                        try {error.anchorDiagnostic = buildAnchorDiagnostic(file.text,change);} catch {}
+                    }
+                    throw error;
+                }
 
                 if (action === 'overwrite') {
                     sensitive = true;
@@ -6201,8 +6338,8 @@ $('unselect').onclick = () => {
 
 bind('copyFiles',async () => {
     const text = await collectFiles();
-
-    await copy(text);
+    const header = ['Ruru Studio','仓库：' + state.repo,'分支：' + state.branch,'提交：' + state.sha].join('\n');
+    await copy(header + '\n' + text);
 });
 
 bind('exportFiles',async () => {
@@ -6405,5 +6542,6 @@ initialize();
 <script src="./tools/deployment.js"></script>
 <script src="./tools/workspace.js"></script>
 <script src="./tools/extract.js"></script>
+<script src="./tools/efficiency.js"></script>
 </body>
 </html>

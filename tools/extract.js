@@ -95,7 +95,7 @@ async function extract(rules){
   if(!rule||typeof rule!=='object')throw new Error('有一条提取规则格式不正确');
   const path=validatePath(rule.file);
   if(!state.files.has(path))throw new Error('文件不存在或不可读取：'+path);
-  if(!['keyword','lines','between','index'].includes(rule.type))throw new Error('不支持的提取类型：'+rule.type);
+  if(!['keyword','lines','between','index','file','ranges'].includes(rule.type))throw new Error('不支持的提取类型：'+rule.type);
   if(!grouped.has(path))grouped.set(path,[]);
   grouped.get(path).push(rule);
  }
@@ -121,11 +121,32 @@ async function extract(rules){
   original+=source.length;
   const ranges=[];
   const indexSet=new Set();
+  const fullFile=fileRules.some(rule=>rule.type==='file');
+  if(fullFile){
+   append('\n========== FILE: '+path+' ==========');
+   append('\n'+source);
+   blocks++;hits++;
+   if(fileRules.length>1)warnings.push(path+'：已经提取完整文件，已省略该文件的其他重复规则。');
+   continue;
+  }
   for(const rule of fileRules){
    if(rule.type==='index'){
     const items=indexLines(lines,words(rule.keywords||[]));
     items.forEach(item=>indexSet.add(item));
     if(!items.length)warnings.push(path+'：没有找到符合条件的索引');
+    continue;
+   }
+   if(rule.type==='ranges'){
+    if(typeof rule.ranges!=='string'||!rule.ranges.trim()||rule.ranges.length>8000)throw new Error(path+'：请提供逗号分隔的行号范围');
+    const parts=rule.ranges.split(/[,，\n]+/).map(item=>item.trim()).filter(Boolean);
+    if(!parts.length||parts.length>100)throw new Error(path+'：一次最多使用 100 个行号范围');
+    for(const part of parts){
+     const match=part.match(/^(\d+)\s*(?:[-~～–—]\s*(\d+))?$/);
+     if(!match)throw new Error(path+'：行号格式错误，示例 10-80,120-150');
+     const from=Number(match[1]);const to=Number(match[2]||match[1]);
+     if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<1||to<from||to>lines.length)throw new Error(path+'：范围 '+part+' 无效，共 '+lines.length+' 行');
+     ranges.push([from-1,to-1]);hits++;
+    }
     continue;
    }
    if(rule.type==='lines'){
@@ -181,7 +202,7 @@ async function extract(rules){
  if(!blocks&&!indexCount)throw new Error(warnings.join('\n')||'没有匹配到代码，请更换关键词');
  const output=chunks.join('\n');
  const reduction=original?Math.max(0,(1-output.length/original)*100).toFixed(1):'0';
- const stats=['涉及 '+grouped.size+' 个文件 · '+blocks+' 个片段 · '+indexCount+' 条索引','原始 '+fmt(original)+' 字符 · 输出 '+fmt(output.length)+' 字符','减少约 '+reduction+'%'+(warnings.length?'\n注意：有 '+warnings.length+' 条提取提示，请查看结果末尾。':'')].join('\n');
+ const stats=['涉及 '+grouped.size+' 个文件 · '+blocks+' 个片段 · '+indexCount+' 条索引','原始 '+fmt(original)+' 字符 · 输出 '+fmt(output.length)+' 字符','减少约 '+reduction+'% · 粗估 '+fmt(Math.ceil(output.length/3))+' Tokens（非实际计费）'+(warnings.length?'\n注意：有 '+warnings.length+' 条提取提示，请查看结果末尾。':'')].join('\n');
  const onlyIndex=!blocks&&indexCount>0;
  window.RuruLight.show(onlyIndex?'代码索引':'提取完成',output,stats,onlyIndex?'index':'extract');
  log('提取完成，未调用模型，未修改仓库。');
@@ -195,7 +216,7 @@ function mode(){
   keyword:'先勾选目标文件。多个关键词可用换行或逗号分隔，重叠的源码片段会自动合并。',
   lines:'先勾选目标文件。支持多个行号范围，用逗号分隔，包含起止行。',
   index:'先勾选目标文件。只输出函数、类、样式和结构位置，不导出完整源码。留空生成全部索引。',
-  rules:'粘贴专用提取 JSON，不是自动更新 JSON。规则中已指定文件时无需另外勾选。'
+  rules:'粘贴只读提取 JSON，无需提前勾选。支持完整文件 file、多段行号 ranges、单段 lines、关键词 keyword、定位区间 between、结构索引 index，可混合使用。'
  };
  const hints={keyword:'例如：douban\ngetDoubanPalette',lines:'例如：100-200,350-380,500',index:'例如：Douban\n留空查看全部结构',rules:'粘贴完整的源码提取规则 JSON'};
  $('extractHelp').textContent=help[selected];
